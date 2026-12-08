@@ -298,8 +298,9 @@ jobs:
               "3.13":  ["3.47.0", "3.47.6"],
           }
 
-          if min_sdk in compat_map:
-              candidates = compat_map[min_sdk]
+          key = ".".join(min_sdk.split(".")[:2])
+          if key in compat_map:
+              candidates = compat_map[key]
           elif sdk_key(min_sdk) < (3, 8, 0):
               candidates = ["3.24.5", "3.32.0", "3.32.5", "3.35.0", "3.38.0", "3.47.0", "3.47.6"]
           else:
