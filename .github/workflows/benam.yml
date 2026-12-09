@@ -554,7 +554,7 @@ jobs:
                       'package_info_plus':   pip_range,
                       'network_info_plus':   nip_override,
                       **({'wakelock_plus': wakelock_override} if wakelock_override else {}),
-                      'file_picker':         '">=8.3.3"',
+                      'file_picker':         '">=12.0.0"' if not nip_uses_win32_5 else '">=8.3.3"',
                       'dartssh2':            '">=2.9.0"',
                       'dynamic_color':       '"<1.9.0"',
                       'flutter_web_auth_2':  '">=4.0.0"',
@@ -895,6 +895,24 @@ jobs:
                   candidates = ["3.47.0","3.47.6"]
               print(" ".join(candidates))
           
+                    def patch_fa_icons():
+              pat = re.compile(r'\bIcon\(\s*(FontAwesomeIcons\.)')
+              n = 0
+              for root, _, files in os.walk("lib"):
+                  for fn in files:
+                      if not fn.endswith(".dart"):
+                          continue
+                      p = os.path.join(root, fn)
+                      try:
+                          src = open(p, errors="ignore").read()
+                      except Exception:
+                          continue
+                      new = pat.sub(lambda m: "FaIcon(" + m.group(1), src)
+                      if new != src:
+                          open(p, "w").write(new)
+                          n += 1
+              print("Patched Icon(FontAwesomeIcons) -> FaIcon di %d file" % n)
+          
           if __name__ == "__main__":
               cmd = sys.argv[1]
               args = sys.argv[2:]
@@ -916,13 +934,15 @@ jobs:
                   patch_minsdk(*args)
               elif cmd == "add_missing_imports":
                   add_missing_imports()
+              elif cmd == "downgrade_packages":
+                  downgrade_packages(*args)
               elif cmd == "patch_sdk_constraint":
                   patch_sdk_constraint(*args)
               elif cmd == "get_flutter_candidates":
                   get_flutter_candidates(*args)
-              elif cmd == "downgrade_packages":
-                  downgrade_packages(*args)
-
+              elif cmd == "patch_fa_icons":
+                  patch_fa_icons()
+                  
           HELPEREOF
           echo "pyhelper.py ditulis"
 
@@ -1204,7 +1224,12 @@ jobs:
                 fvm flutter clean 2>/dev/null || true
               fi
 
-              FA_VERSIONS_TO_TRY="10.9.1 10.9.0 10.8.0 10.7.0"
+              if [ "$FLUTTER_VER" = "3.47.0" ] || [ "$FLUTTER_VER" = "3.47.6" ]; then
+                FA_VERSIONS_TO_TRY="11.0.0"
+                python3 pyhelper.py patch_fa_icons
+              else
+                FA_VERSIONS_TO_TRY="10.9.1 10.9.0 10.8.0 10.7.0"
+              fi
               FA_TOTAL=$(echo $FA_VERSIONS_TO_TRY | wc -w)
               ICONDATA_FA_COUNT=0
 
