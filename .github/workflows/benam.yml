@@ -1534,7 +1534,7 @@ jobs:
                 NET_RE="Received status code 5[0-9][0-9]|Gateway Time-out|Read timed out|Connect timed out|Connection reset|Premature end of Content-Length"
                 for NET_TRY in 1 2 3; do
                   grep -qE "$NET_RE" "$BUILD_LOG" || break
-                  WAIT=$((NET_TRY * 45))
+                  WAIT=$((NET_TRY * 90))
                   echo "🌐 Network error Gradle, retry $NET_TRY/3 setelah ${WAIT}s..."
                   sleep $WAIT
                   fvm flutter build apk --release --no-tree-shake-icons \
