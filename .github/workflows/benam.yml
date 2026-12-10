@@ -895,7 +895,7 @@ jobs:
                   candidates = ["3.47.0","3.47.6"]
               print(" ".join(candidates))
           
-                    def patch_fa_icons():
+          def patch_fa_icons():
               pat = re.compile(r'\bIcon\(\s*(FontAwesomeIcons\.)')
               n = 0
               for root, _, files in os.walk("lib"):
