@@ -62,6 +62,27 @@ jobs:
           rm -rf build app/build .gradle
           find . -iname "local.properties" -delete
 
+      - name: Rapikan Huruf Besar/Kecil Package
+        run: |
+          cd "$PROJECT_ROOT"
+          # Ambil 2 segmen awal namespace (mis. com.auvalriss) sebagai penulisan yang benar
+          PREFIXES=$(grep -rhE --include=build.gradle --include=build.gradle.kts "^[[:space:]]*namespace[[:space:]=]" . \
+            | grep -oE "[\"'][A-Za-z0-9_]+\.[A-Za-z0-9_]+" | tr -d "\"'" | sort -u || true)
+
+          for P in $PREFIXES; do
+            # Lewati kalau namespace antar modul sendiri beda huruf besar/kecil
+            [ "$(echo "$PREFIXES" | grep -ixF "$P" | wc -l)" -eq 1 ] || continue
+            A=${P%%.*}
+            B=${P#*.}
+            grep -rIlizE "(^|[^A-Za-z0-9_])$A[./]$B([^A-Za-z0-9_]|$)" \
+              --include=*.kt --include=*.java --include=*.xml --include=*.pro --include=*.proto . 2>/dev/null \
+            | while IFS= read -r F; do
+                BEFORE=$(sha1sum < "$F")
+                sed -i -E "s#\b$A([./])$B\b#$A\1$B#gI" "$F"
+                [ "$BEFORE" = "$(sha1sum < "$F")" ] || echo "Package dirapikan ($P): $F"
+              done
+          done
+
       - name: Setup Java 17
         uses: actions/setup-java@v4
         with:
@@ -114,7 +135,7 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.13"
-          cache-disabled: true
+          cache-disabled: false
 
       - name: Setup Python
         uses: actions/setup-python@v5
@@ -134,12 +155,38 @@ jobs:
         if: env.USE_WRAPPER == 'true'
         run: chmod +x "$PROJECT_ROOT/gradlew"
 
+      - name: Pakai Mirror Maven Central
+        run: |
+          mkdir -p "$HOME/.gradle/init.d"
+          cat > "$HOME/.gradle/init.d/mirror.gradle" <<'EOF'
+          def mirror = 'https://maven-central.storage-download.googleapis.com/maven2/'
+          def useMirror = { repos ->
+              repos.configureEach { r ->
+                  if (r instanceof MavenArtifactRepository) {
+                      def u = r.url.toString()
+                      if (u.startsWith('https://repo.maven.apache.org/maven2') || u.startsWith('https://repo1.maven.org/maven2')) {
+                          r.url = mirror
+                      }
+                  }
+              }
+          }
+          beforeSettings { s ->
+              useMirror(s.pluginManagement.repositories)
+              useMirror(s.buildscript.repositories)
+              useMirror(s.dependencyResolutionManagement.repositories)
+          }
+          allprojects {
+              useMirror(buildscript.repositories)
+              useMirror(repositories)
+          }
+          EOF
+
       - name: Build APK Release
         working-directory: ${{ env.PROJECT_ROOT }}
         run: |
           set +e
           if [ "$USE_WRAPPER" = "true" ]; then CMD="./gradlew"; else CMD="gradle"; fi
-          NET_RE="Received status code (5[0-9][0-9]|429)|Too Many Requests|Gateway Time-out|Read timed out|Connect timed out|Connection reset|Premature end of Content-Length"
+          NET_RE="Received status code (403|429|5[0-9][0-9])|Too Many Requests|Gateway Time-out|Read timed out|Connect timed out|Connection reset|Premature end of Content-Length"
           for TRY in 1 2 3; do
             LOG=$(mktemp)
             $CMD assembleRelease --no-daemon 2>&1 | tee "$LOG"
