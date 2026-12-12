@@ -81,11 +81,37 @@ jobs:
               done
           done
 
-      - name: Setup Java 17
+      - name: Pasang Semua Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: |
+            8
+            11
+            25
+            21
+            17
+
+      - name: Pilih Versi Java
+        run: |
+          NEED=$(grep -rhoE --include='*.gradle' --include='*.gradle.kts' --include='*.toml' \
+            '(VERSION_|JVM_|jvmToolchain\(|JavaLanguageVersion\.of\()[0-9]+' "$PROJECT_ROOT" \
+            | grep -oE '[0-9]+$' | sort -n | tail -1 || true)
+          GV=$(grep -shoE 'gradle-[0-9]+\.[0-9]+' "$PROJECT_ROOT/gradle/wrapper/gradle-wrapper.properties" \
+            | head -1 | cut -d- -f2 || true)
+          GV=${GV:-8.13}
+
+          if [ "${NEED:-0}" -gt 21 ]; then VER=25
+          elif [ "${NEED:-0}" -gt 17 ]; then VER=21
+          elif [ "${GV%.*}" -lt 5 ]; then VER=8
+          elif [ "${GV%.*}" -lt 7 ] || [[ "$GV" =~ ^7\.[0-2]$ ]]; then VER=11
+          else VER=17
+          fi
+
+          VAR="JAVA_HOME_${VER}_X64"
+          echo "JAVA_HOME=${!VAR}" >> $GITHUB_ENV
+          echo "${!VAR}/bin" >> $GITHUB_PATH
+          echo "Pakai Java $VER (Gradle $GV)"
 
       - name: Restore Android SDK dari Release
         env:
@@ -188,6 +214,7 @@ jobs:
             echo "org.gradle.jvmargs=-Xmx$GRADLE_MEM -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8"
             echo "kotlin.daemon.jvmargs=-Xmx$KOTLIN_MEM"
             echo "org.gradle.workers.max=2"
+            echo "org.gradle.java.installations.fromEnv=JAVA_HOME_8_X64,JAVA_HOME_11_X64,JAVA_HOME_17_X64,JAVA_HOME_21_X64,JAVA_HOME_25_X64"
           } > "$HOME/.gradle/gradle.properties"
           sudo fallocate -l 6G /swap-build && sudo chmod 600 /swap-build \
             && sudo mkswap /swap-build && sudo swapon /swap-build || echo "swap dilewati"
