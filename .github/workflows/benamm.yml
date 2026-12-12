@@ -1,0 +1,163 @@
+name: Build native
+
+on:
+  workflow_call:
+    inputs:
+      jobId:
+        required: true
+        type: string
+      userId:
+        required: true
+        type: string
+      payload:
+        required: true
+        type: string
+
+env:
+  BUILD_ENV_TAG: build-env-v1
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Download Project ZIP
+        env:
+          PAYLOAD: ${{ inputs.payload }}
+        run: |
+          URL=$(echo "$PAYLOAD" | jq -r '.zipAssetUrl')
+          curl -fL -H "Authorization: token ${{ secrets.GITHUB_TOKEN }}" -H "Accept: application/octet-stream" -o project.zip "$URL"
+          mkdir -p project
+          unzip -qq project.zip -d project
+
+      - name: Locate Android Project
+        run: |
+          GRADLEW=$(find project -maxdepth 8 -iname "gradlew" | head -1)
+          if [ -n "$GRADLEW" ]; then
+            echo "PROJECT_ROOT=$(dirname "$GRADLEW")" >> $GITHUB_ENV
+            echo "USE_WRAPPER=true" >> $GITHUB_ENV
+            echo "gradlew ditemukan: $GRADLEW"
+          else
+            SETTINGS=$(find project -maxdepth 8 \( -name "settings.gradle" -o -name "settings.gradle.kts" \) | head -1)
+            if [ -z "$SETTINGS" ]; then
+              echo "gradlew dan settings.gradle tidak ditemukan di dalam ZIP"
+              exit 1
+            fi
+            echo "PROJECT_ROOT=$(dirname "$SETTINGS")" >> $GITHUB_ENV
+            echo "USE_WRAPPER=false" >> $GITHUB_ENV
+            echo "gradlew tidak ada, pakai gradle bawaan runner: $SETTINGS"
+          fi
+
+      - name: Clean Stale Build Cache
+        run: |
+          cd "$PROJECT_ROOT"
+          rm -rf build app/build .gradle
+          find . -iname "local.properties" -delete
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Restore Android SDK dari Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          SDK_BASE="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          SDKM="$SDK_BASE/cmdline-tools/latest/bin/sdkmanager"
+
+          if gh release download "$BUILD_ENV_TAG" --pattern "android-sdk-platforms.tar.gz" \
+               --repo "$GITHUB_REPOSITORY" --dir /tmp/ --clobber 2>/dev/null; then
+            echo "Restore SDK dari release $BUILD_ENV_TAG"
+            mkdir -p /tmp/sdk-restore
+            tar -xzf /tmp/android-sdk-platforms.tar.gz -C /tmp/sdk-restore --no-same-owner
+            for dir in /tmp/sdk-restore/platforms/*/; do
+              [ -d "$dir" ] || continue
+              name=$(basename "$dir")
+              if [ ! -d "$SDK_BASE/platforms/$name" ]; then
+                sudo cp -r "$dir" "$SDK_BASE/platforms/$name"
+                echo "Installed platform: $name"
+              fi
+            done
+            for dir in /tmp/sdk-restore/build-tools/*/; do
+              [ -d "$dir" ] || continue
+              name=$(basename "$dir")
+              if [ ! -d "$SDK_BASE/build-tools/$name" ]; then
+                sudo cp -r "$dir" "$SDK_BASE/build-tools/$name"
+                echo "Installed build-tools: $name"
+              fi
+            done
+            sudo sed -i -E 's/path="platforms;android-37[^"]*"/path="platforms;android-37"/g' \
+              "$SDK_BASE/platforms/android-37/package.xml" 2>/dev/null || true
+            rm -rf /tmp/sdk-restore /tmp/android-sdk-platforms.tar.gz
+          else
+            echo "Release $BUILD_ENV_TAG tidak ada di repo ini, fallback ke sdkmanager"
+            yes | "$SDKM" --licenses >/dev/null 2>&1 || true
+            "$SDKM" "platforms;android-35" "platforms;android-36" "platforms;android-37" "build-tools;35.0.0" || true
+          fi
+
+          yes | "$SDKM" --licenses >/dev/null 2>&1 || true
+          echo "=== Platforms terpasang ==="
+          ls "$SDK_BASE/platforms/"
+
+      - name: Setup Gradle (fallback tanpa gradlew)
+        if: env.USE_WRAPPER != 'true'
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.13"
+          cache-disabled: true
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Generate App Icons
+        run: |
+          ICON_SCRIPT="$(dirname "$PROJECT_ROOT")/generate_icons.py"
+          if [ -f "$ICON_SCRIPT" ]; then
+            pip install Pillow
+            cd "$(dirname "$ICON_SCRIPT")"
+            python3 generate_icons.py
+          fi
+
+      - name: Setup Gradle Wrapper Permission
+        if: env.USE_WRAPPER == 'true'
+        run: chmod +x "$PROJECT_ROOT/gradlew"
+
+      - name: Build APK Release
+        working-directory: ${{ env.PROJECT_ROOT }}
+        run: |
+          set +e
+          if [ "$USE_WRAPPER" = "true" ]; then CMD="./gradlew"; else CMD="gradle"; fi
+          NET_RE="Received status code (5[0-9][0-9]|429)|Too Many Requests|Gateway Time-out|Read timed out|Connect timed out|Connection reset|Premature end of Content-Length"
+          for TRY in 1 2 3; do
+            LOG=$(mktemp)
+            $CMD assembleRelease --no-daemon 2>&1 | tee "$LOG"
+            EXIT=${PIPESTATUS[0]}
+            [ $EXIT -eq 0 ] && exit 0
+            if grep -qE "$NET_RE" "$LOG" && [ $TRY -lt 3 ]; then
+              WAIT=$((TRY * 90))
+              echo "Network error Maven/Gradle, retry setelah ${WAIT}s..."
+              sleep $WAIT
+            else
+              exit $EXIT
+            fi
+          done
+
+      - name: Upload Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: apk-${{ inputs.jobId }}
+          path: ${{ env.PROJECT_ROOT }}/**/build/outputs/apk/release/*.apk
+          retention-days: 7
+          if-no-files-found: error
