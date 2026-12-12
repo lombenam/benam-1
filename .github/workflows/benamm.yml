@@ -19,7 +19,7 @@ env:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 360
     permissions:
       contents: read
 
@@ -65,12 +65,10 @@ jobs:
       - name: Rapikan Huruf Besar/Kecil Package
         run: |
           cd "$PROJECT_ROOT"
-          # Ambil 2 segmen awal namespace (mis. com.auvalriss) sebagai penulisan yang benar
           PREFIXES=$(grep -rhE --include=build.gradle --include=build.gradle.kts "^[[:space:]]*namespace[[:space:]=]" . \
             | grep -oE "[\"'][A-Za-z0-9_]+\.[A-Za-z0-9_]+" | tr -d "\"'" | sort -u || true)
 
           for P in $PREFIXES; do
-            # Lewati kalau namespace antar modul sendiri beda huruf besar/kecil
             [ "$(echo "$PREFIXES" | grep -ixF "$P" | wc -l)" -eq 1 ] || continue
             A=${P%%.*}
             B=${P#*.}
@@ -181,15 +179,51 @@ jobs:
           }
           EOF
 
+      - name: Atur Memori Build
+        run: |
+          TOTAL=$(free -g | awk '/^Mem:/{print $2}')
+          if [ "$TOTAL" -ge 12 ]; then GRADLE_MEM=6g; KOTLIN_MEM=6g; else GRADLE_MEM=3g; KOTLIN_MEM=3g; fi
+          mkdir -p "$HOME/.gradle"
+          {
+            echo "org.gradle.jvmargs=-Xmx$GRADLE_MEM -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8"
+            echo "kotlin.daemon.jvmargs=-Xmx$KOTLIN_MEM"
+            echo "org.gradle.workers.max=2"
+          } > "$HOME/.gradle/gradle.properties"
+          sudo fallocate -l 6G /swap-build && sudo chmod 600 /swap-build \
+            && sudo mkswap /swap-build && sudo swapon /swap-build || echo "swap dilewati"
+          free -h
+
+      - name: Cocokkan Alias Keystore Release
+        run: |
+          cd "$PROJECT_ROOT"
+          KS=app/keystore/release.keystore
+          [ -f "$KS" ] && grep -qs "release.keyAlias" app/build.gradle.kts app/build.gradle || exit 0
+          ALIAS=$(keytool -J-Duser.language=en -list -v -keystore "$KS" -storepass android 2>/dev/null \
+            | sed -n 's/^Alias name: //p' | head -1)
+          if [ -n "$ALIAS" ]; then
+            echo "release.keyAlias=$ALIAS" >> local.properties
+            echo "Alias keystore: $ALIAS"
+          fi
+
       - name: Build APK Release
         working-directory: ${{ env.PROJECT_ROOT }}
         run: |
           set +e
           if [ "$USE_WRAPPER" = "true" ]; then CMD="./gradlew"; else CMD="gradle"; fi
           NET_RE="Received status code (403|429|5[0-9][0-9])|Too Many Requests|Gateway Time-out|Read timed out|Connect timed out|Connection reset|Premature end of Content-Length"
+          LIST=$($CMD -q tasks --all --no-daemon 2>/dev/null | awk '{print $1}' \
+            | grep -E '(^|:)assemble[A-Za-z0-9_]+Release$' || true)
+          for WANT in '^app:' Universal Foss Mobile; do
+            PICK=$(echo "$LIST" | grep -- "$WANT" || true)
+            [ -n "$PICK" ] && LIST="$PICK"
+          done
+          TASK=$(echo "$LIST" | awk 'length > length(best) { best = $0 } END { print best }')
+          TASK=${TASK:-assembleRelease}
+          echo "Task build: $TASK"
+
           for TRY in 1 2 3; do
             LOG=$(mktemp)
-            $CMD assembleRelease --no-daemon 2>&1 | tee "$LOG"
+            $CMD $TASK --no-daemon 2>&1 | tee "$LOG"
             EXIT=${PIPESTATUS[0]}
             [ $EXIT -eq 0 ] && exit 0
             if grep -qE "$NET_RE" "$LOG" && [ $TRY -lt 3 ]; then
@@ -205,6 +239,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: apk-${{ inputs.jobId }}
-          path: ${{ env.PROJECT_ROOT }}/**/build/outputs/apk/release/*.apk
+          path: ${{ env.PROJECT_ROOT }}/**/build/outputs/apk/**/release/*.apk
           retention-days: 7
           if-no-files-found: error
