@@ -307,7 +307,7 @@ jobs:
           if key in compat_map:
               candidates = compat_map[key]
           elif sdk_key(min_sdk) < (3, 8, 0):
-              candidates = ["3.24.5", "3.32.0", "3.32.5", "3.35.0", "3.38.0", "3.47.0", "3.47.6"]
+              candidates = ["3.24.5", "3.32.0", "3.32.5", "3.35.0", "3.38.0", "3.47.0", "3.47.6", "3.41.9"]
           else:
               candidates = ["3.47.0", "3.47.6"]
           print(" ".join(candidates))
