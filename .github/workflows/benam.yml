@@ -1052,27 +1052,23 @@ jobs:
               "https://repo1.maven.org/maven2",
               "http://repo1.maven.org/maven2"
             ]
-            def isCentral = { repo ->
-              repo instanceof MavenArtifactRepository &&
-                centralPrefixes.any { repo.url.toString().startsWith(it) }
-            }
-            def mirrored = { RepositoryHandler repos ->
-              repos.maven {
-                name = "ci-central-mirror"
-                url = mirror
-              }
+            def redirect = { RepositoryHandler repos ->
               repos.all { repo ->
-                if (isCentral(repo)) {
-                  repos.remove(repo)
+                if (repo instanceof MavenArtifactRepository &&
+                    centralPrefixes.any { repo.url.toString().startsWith(it) }) {
+                  repo.url = mirror
                 }
               }
             }
             beforeSettings { settings ->
-              mirrored(settings.pluginManagement.repositories)
+              redirect(settings.pluginManagement.repositories)
+            }
+            settingsEvaluated { settings ->
+              redirect(settings.dependencyResolutionManagement.repositories)
             }
             allprojects { p ->
-              mirrored(p.buildscript.repositories)
-              mirrored(p.repositories)
+              redirect(p.buildscript.repositories)
+              redirect(p.repositories)
             }
             println "[ci-mirror] Maven Central dialihkan ke: ${mirror}"
           }
