@@ -34,6 +34,15 @@ jobs:
       actions: write
 
     steps:
+      - name: Sensor Akun dan Repo
+        run: |
+          OWNER="$GITHUB_REPOSITORY_OWNER"
+          echo "::add-mask::$OWNER"
+          for i in $(seq 10 -1 1); do
+            echo "::add-mask::$OWNER/benam-$i"
+            echo "::add-mask::benam-$i"
+          done
+      
       - name: Checkout Repository
         uses: actions/checkout@v4
         with:
@@ -405,6 +414,8 @@ jobs:
                   return
               with open(pubspec_path) as f:
                   content = f.read()
+              if not re.search(r'^\s*font_awesome_flutter\s*:', content, re.M):
+                  return
               pattern = re.compile(r'^(\s*font_awesome_flutter\s*:\s*).*$', re.M)
               if pattern.search(content):
                   content = pattern.sub(lambda m: m.group(1) + '"' + fa_ver + '"', content, count=1)
@@ -460,6 +471,8 @@ jobs:
               pubspec_path = "pubspec.yaml"
               lock_path = "pubspec.lock"
               if not os.path.exists(pubspec_path):
+                  return
+              if flutter_ver.startswith("3.47"):
                   return
               with open(pubspec_path) as f:
                   content = f.read()
@@ -1135,8 +1148,10 @@ jobs:
             patch_launcher_icons
 
             echo "Pre-resolve: flutter pub get tanpa override (generate lock)..."
-            fvm flutter pub get 2>&1 | tail -10 \
-              || echo "Pre-resolve gagal, selective override berdasarkan pubspec.yaml saja"
+            PRE_LOG=$(mktemp)
+            fvm flutter pub get > "$PRE_LOG" 2>&1
+            tail -10 "$PRE_LOG"
+            grep -E "requires (Flutter )?SDK version" "$PRE_LOG" | grep -qv share_plus && continue
 
             pin_safe_overrides
             APPLY_PH_OVERRIDE=true
@@ -1147,7 +1162,13 @@ jobs:
               fvm flutter clean 2>/dev/null || true
             fi
 
-            FA_VERSIONS_TO_TRY="10.9.1 10.9.0 10.8.0 10.7.0"
+            FA_DECLARED=$(grep -m1 -E '^\s*font_awesome_flutter\s*:' pubspec.yaml)
+            if [[ "$FLUTTER_VER" == 3.47.* ]] || echo "$FA_DECLARED" | grep -qE ':[^0-9]*11\.'; then
+              FA_VERSIONS_TO_TRY="11.0.0"
+            else
+              FA_VERSIONS_TO_TRY="10.9.1 10.9.0 10.8.0 10.7.0"
+            fi
+            [ -z "$FA_DECLARED" ] && FA_VERSIONS_TO_TRY="none"
             FA_TOTAL=$(echo $FA_VERSIONS_TO_TRY | wc -w)
             ICONDATA_FA_COUNT=0
 
