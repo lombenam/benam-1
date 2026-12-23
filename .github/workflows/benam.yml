@@ -316,7 +316,7 @@ jobs:
           if key in compat_map:
               candidates = compat_map[key]
           elif sdk_key(min_sdk) < (3, 8, 0):
-              candidates = ["3.24.5", "3.32.0", "3.32.5", "3.35.0", "3.38.0", "3.47.0", "3.47.6", "3.41.9"]
+              candidates = ["3.24.5", "3.32.0", "3.32.5", "3.35.0", "3.38.0", "3.41.9", "3.47.0", "3.47.6"]
           else:
               candidates = ["3.47.0", "3.47.6"]
           print(" ".join(candidates))
@@ -1150,6 +1150,10 @@ jobs:
             echo "Pre-resolve: flutter pub get tanpa override (generate lock)..."
             PRE_LOG=$(mktemp)
             fvm flutter pub get > "$PRE_LOG" 2>&1
+            if grep -q "audioplayers >=6.8.0 which requires Flutter SDK" "$PRE_LOG"; then
+              python3 pyhelper.py pin_pkg "audioplayers" '"^6.7.1"'
+              fvm flutter pub get > "$PRE_LOG" 2>&1
+            fi
             tail -10 "$PRE_LOG"
             grep -E "requires (Flutter )?SDK version" "$PRE_LOG" | grep -qv share_plus && continue
 
