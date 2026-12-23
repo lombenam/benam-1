@@ -34,15 +34,6 @@ jobs:
       actions: write
 
     steps:
-      - name: Sensor Akun dan Repo
-        run: |
-          OWNER="$GITHUB_REPOSITORY_OWNER"
-          echo "::add-mask::$OWNER"
-          for i in $(seq 10 -1 1); do
-            echo "::add-mask::$OWNER/benam-$i"
-            echo "::add-mask::benam-$i"
-          done
-      
       - name: Checkout Repository
         uses: actions/checkout@v4
         with:
@@ -316,7 +307,7 @@ jobs:
           if key in compat_map:
               candidates = compat_map[key]
           elif sdk_key(min_sdk) < (3, 8, 0):
-              candidates = ["3.24.5", "3.32.0", "3.32.5", "3.35.0", "3.38.0", "3.41.9", "3.47.0", "3.47.6"]
+              candidates = ["3.24.5", "3.32.0", "3.32.5", "3.35.0", "3.38.0", "3.47.0", "3.47.6", "3.41.9"]
           else:
               candidates = ["3.47.0", "3.47.6"]
           print(" ".join(candidates))
@@ -414,8 +405,6 @@ jobs:
                   return
               with open(pubspec_path) as f:
                   content = f.read()
-              if not re.search(r'^\s*font_awesome_flutter\s*:', content, re.M):
-                  return
               pattern = re.compile(r'^(\s*font_awesome_flutter\s*:\s*).*$', re.M)
               if pattern.search(content):
                   content = pattern.sub(lambda m: m.group(1) + '"' + fa_ver + '"', content, count=1)
@@ -471,8 +460,6 @@ jobs:
               pubspec_path = "pubspec.yaml"
               lock_path = "pubspec.lock"
               if not os.path.exists(pubspec_path):
-                  return
-              if flutter_ver.startswith("3.47"):
                   return
               with open(pubspec_path) as f:
                   content = f.read()
@@ -569,7 +556,6 @@ jobs:
                       'permission_handler_android': '"<13.0.0"',
                       'win32':              '">=5.5.0 <6.0.0"',
                       'win32_registry':     '">=1.1.5 <2.0.0"',
-                      'device_info_plus':   '">=11.0.0 <13.0.0"',
                       'file_picker':        '8.1.7',
                       'dartssh2':           '">=2.9.0"',
                       'open_file':          '"<4.0.0"',
@@ -1149,14 +1135,8 @@ jobs:
             patch_launcher_icons
 
             echo "Pre-resolve: flutter pub get tanpa override (generate lock)..."
-            PRE_LOG=$(mktemp)
-            fvm flutter pub get > "$PRE_LOG" 2>&1
-            if grep -q "audioplayers >=6.8.0 which requires Flutter SDK" "$PRE_LOG"; then
-              python3 pyhelper.py pin_pkg "audioplayers" '"^6.7.1"'
-              fvm flutter pub get > "$PRE_LOG" 2>&1
-            fi
-            tail -10 "$PRE_LOG"
-            grep -E "requires (Flutter )?SDK version" "$PRE_LOG" | grep -qv share_plus && continue
+            fvm flutter pub get 2>&1 | tail -10 \
+              || echo "Pre-resolve gagal, selective override berdasarkan pubspec.yaml saja"
 
             pin_safe_overrides
             APPLY_PH_OVERRIDE=true
@@ -1167,13 +1147,7 @@ jobs:
               fvm flutter clean 2>/dev/null || true
             fi
 
-            FA_DECLARED=$(grep -m1 -E '^\s*font_awesome_flutter\s*:' pubspec.yaml)
-            if [[ "$FLUTTER_VER" == 3.47.* ]]; then
-              FA_VERSIONS_TO_TRY="11.0.0"
-            else
-              FA_VERSIONS_TO_TRY="10.9.1 10.9.0 10.8.0 10.7.0 11.0.0"
-            fi
-            [ -z "$FA_DECLARED" ] && FA_VERSIONS_TO_TRY="none"
+            FA_VERSIONS_TO_TRY="10.9.1 10.9.0 10.8.0 10.7.0"
             FA_TOTAL=$(echo $FA_VERSIONS_TO_TRY | wc -w)
             ICONDATA_FA_COUNT=0
 
