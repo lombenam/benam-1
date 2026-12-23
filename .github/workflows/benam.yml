@@ -569,6 +569,7 @@ jobs:
                       'permission_handler_android': '"<13.0.0"',
                       'win32':              '">=5.5.0 <6.0.0"',
                       'win32_registry':     '">=1.1.5 <2.0.0"',
+                      'device_info_plus':   '">=11.0.0 <13.0.0"',
                       'file_picker':        '8.1.7',
                       'dartssh2':           '">=2.9.0"',
                       'open_file':          '"<4.0.0"',
@@ -1167,10 +1168,10 @@ jobs:
             fi
 
             FA_DECLARED=$(grep -m1 -E '^\s*font_awesome_flutter\s*:' pubspec.yaml)
-            if [[ "$FLUTTER_VER" == 3.47.* ]] || echo "$FA_DECLARED" | grep -qE ':[^0-9]*11\.'; then
+            if [[ "$FLUTTER_VER" == 3.47.* ]]; then
               FA_VERSIONS_TO_TRY="11.0.0"
             else
-              FA_VERSIONS_TO_TRY="10.9.1 10.9.0 10.8.0 10.7.0"
+              FA_VERSIONS_TO_TRY="10.9.1 10.9.0 10.8.0 10.7.0 11.0.0"
             fi
             [ -z "$FA_DECLARED" ] && FA_VERSIONS_TO_TRY="none"
             FA_TOTAL=$(echo $FA_VERSIONS_TO_TRY | wc -w)
